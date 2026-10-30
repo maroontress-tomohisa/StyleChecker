@@ -46,8 +46,8 @@ This rule is recommended for the following reasons:
 
 ### Discards
 
-This analyzer ignores discards \[[1](#ref1)\]. So it does not emit diagnostics
-for the following code:
+This rule does not report a diagnostic for discards \[[1](#ref1)\], as in the
+following code:
 
 ```csharp
 // a standalone discard: ignored if no variable named '_' is in scope.
@@ -78,8 +78,8 @@ case string _:
 
 ### Lambda parameters (checked)
 
-This analyzer also emits diagnostics for lambda parameters \[[2](#ref2)\]. So
-it emits diagnostics for the following code:
+This rule also reports diagnostics for lambda parameters \[[2](#ref2)\], as in
+the following code:
 
 ```csharp
 Func<int, int, int> f = (a, _) => a; 
@@ -87,11 +87,12 @@ Func<int, int, int> f = (a, _) => a;
 
 ### Lambda discard parameters (ignored)
 
-This analyzer ignores _lambda discard parameters_ \[[3](#ref3)\] (a feature
-introduced in C# 9.0). With lambda discard parameters, `_` can be used multiple
-times for parameters that are intentionally ignored.
+This rule does not report a diagnostic for _lambda discard parameters_
+\[[3](#ref3)\] (a feature introduced in C# 9.0). With lambda discard
+parameters, `_` can be used multiple times for parameters that are
+intentionally ignored.
 
-So it does not emit diagnostics for the following code:
+This rule does not report diagnostics for the following code:
 
 ```csharp
 // lambda expression
@@ -120,8 +121,8 @@ as a regular variable with a specific type. Assigning a value of the wrong type
 (e.g., a string to an `int` variable `_`) causes a compile-time error due to
 static typing.
 
-To find out what `_` is, see if an error occurs when you assign a different
-type of value to it as follows:
+To find out what `_` is, see if an error occurs when you assign a value of the
+wrong type to it as follows:
 
 ```csharp
 // No error
@@ -176,8 +177,8 @@ public void NoDiscardParameter() {
 
 The code fix provides an option to replace the identifier with `underscore` if
 the identifier contains only `_` (a single underscore character). Otherwise, it
-provides an option of eliminating underscores in the identifier and
-concatenating words in the camel case style.
+provides an option to eliminate underscores in the identifier and concatenate
+words in the camel or Pascal case styles.
 
 ## Example
 

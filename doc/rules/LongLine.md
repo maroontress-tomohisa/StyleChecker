@@ -19,11 +19,11 @@ Warning
 
 ## Description
 
-In default, a line must be less than 80 columns, but the length can
-be configured with `StyleChecker.xml`.
+By default, a line must be less than 80 characters, but the length can be
+configured with `StyleChecker.xml`.
 
-For example, if you would like a line to be less than 100 columns,
-edit `StyleChecker.xml` file as follows:
+For example, if you would like a line to be less than 100 characters, edit the
+`StyleChecker.xml` file as follows:
 
 ```xml
 <?xml version="1.0" encoding="utf-8" ?>
@@ -34,8 +34,9 @@ edit `StyleChecker.xml` file as follows:
 </config>
 ```
 
-Note that this diagnostic only reports the first line in the file that exceeds
-the limit.
+> 📢 **Caution**
+>
+> This rule reports only the first diagnostic in each file.
 
 ## Code fix
 

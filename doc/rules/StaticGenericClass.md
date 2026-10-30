@@ -19,12 +19,32 @@ Warning
 
 ## Description
 
-Replace `Class<T>.Method()` with `Class.Method<T>()` so that the data type of
-the type parameter `T` can be inferred from the argument or return value.
+Replace `Class<T>.Method()` with `Class.Method<T>()` if `T` appears in the
+parameter types of every method, so that the compiler can infer `T` from the
+arguments.
+
+This rule does not report the class in the following cases, because the code
+fix would break the code or change its meaning:
+
+- The class has no methods.
+- A method has no parameters, or its parameter types do not contain every type
+  parameter of the class.
+- A method has a type parameter of its own that does not appear in its
+  parameter types.
+- The class has a member that is neither a method nor a constant field. Static
+  members of a generic class belong to each constructed type, so removing the
+  type parameters from the class changes their meaning.
+- A constant field or an attribute of the class refers to a type parameter of
+  the class.
+- The class is declared with the `partial` modifier.
+
+Note that the code fix removes the type arguments from the call sites, so the
+compiler infers them from the arguments. The inferred types may differ from the
+ones you specified explicitly.
 
 ## Code fix
 
-The code fix provides an option moving the type parameters from the static
+The code fix provides an option to move the type parameters from the static
 class to its methods.
 
 ## Example

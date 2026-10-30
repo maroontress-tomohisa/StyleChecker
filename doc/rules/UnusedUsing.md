@@ -19,15 +19,18 @@ Warning
 
 ## Description
 
-This rule reports diagnostic information of CS8019 (unnecessary using
-directive) as a warning.
+This rule reports diagnostics similar to CS8019 (unnecessary using directive).
 
-Note that CS8019 reports diagnostics for auto-generated files,
-but this analyzer doesn't.
+Note that the compiler reports CS8019 diagnostics for auto-generated files, but
+this rule does not report diagnostics.
+
+> 📢 **Caution**
+>
+> This rule reports only the first diagnostic in each file.
 
 ## Code fix
 
-The code fix is not provided by StyleChecker but provided by Visual Studio IDE.
+StyleChecker does not provide a code fix; the Visual Studio IDE does.
 
 ## Example
 

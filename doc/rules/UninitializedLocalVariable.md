@@ -19,8 +19,11 @@ Warning
 
 ## Description
 
-You should assign an initial value to the local variable always when it is
-declared.
+You should assign an initial value to a local variable whenever it is declared.
+
+This rule checks local variable declaration statements. It does not check the
+declaration in the initializer of a `for` statement, nor whether the variable
+is assigned before it is used.
 
 ## Code fix
 

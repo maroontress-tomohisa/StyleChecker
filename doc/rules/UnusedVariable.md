@@ -19,16 +19,17 @@ Warning
 
 ## Description
 
-This rule reports diagnostic information as a warning similar to
+This rule reports diagnostics similar to
 [CS0219 (The variable '...' is assigned but its value is never used)][cs0219],
 [CA1804 (Remove unused locals)][ca1804] and
-[CA1801 (Review unused parameters)][ca1801] but more strictly.
-It reports as follows:
+[CA1801 (Review unused parameters)][ca1801],
+but it covers a broader range of cases, as described below:
 
 - Unused local variables (including [out variable declarations][out-var]
   and [pattern matching][pattern-matching])
-- Unused parameters of constructors, methods or local functions, except:
-  - `interface`
+- Unused parameters of constructors, methods, operators, conversion operators,
+  or local functions, except:
+  - `interface` methods (only those without a body)
   - `abstract` methods
   - `extern` methods
   - `partial` methods without the definition
@@ -78,12 +79,13 @@ void Method(int unused, object o, Dictionary<string, string> map)
 }
 ```
 
-The UnusedVariable analyzer reports diagnostics for these codes.
+This rule reports diagnostics for these code examples.
 
 ## Code fix
 
-The code fix is not provided. Remove the unused variables or parameters.
-Otherwise, add/remove `UnusedAttribute` to/from the parameter.
+The code fix is not provided. Remove the unused variables or parameters, or use
+discard `_` if the side effect is necessary. Otherwise, add/remove
+`UnusedAttribute` to/from the parameter.
 
 ## Example
 
