@@ -11,8 +11,7 @@
 
 ## Summary
 
-Avoid giving a name that is too facile or thoughtless to the identifiers of
-local variables and parameters.
+Avoid giving thoughtless names to local variables and parameters.
 
 ## Default severity
 
@@ -20,22 +19,36 @@ Warning
 
 ## Description
 
-Consider a good name for each local variable.
-The name of the identifiers must not be too easy as a typical sample code.
-This rule reports the following cases:
+Choose a good name for each local variable and parameter. A name must not be as
+facile as a name in typical sample code. This rule reports the following cases:
 
 - The identifier of local variables and parameters must not be an acronym of
-  the type name if it is composed of two letters or more. For example, use
-  `b` or `builder` for the identifier whose type is `StringBuilder`,
-  rather than `sb`.
+  the type name if it is composed of two letters or more. For example, use `b`
+  or `builder` for the identifier whose type is `StringBuilder`, rather than
+  `sb`.
 - Hungarian notation must not be used. For example, do not use `int iResult`.
-- The identifiers specified with the configuration file `StyleChecker.xml`
-  must not be used.
+  Note that this rule detects only the prefix that consists of the first
+  letter of the keyword of a built-in type (the first two letters for `sbyte`,
+  `ushort`, `uint`, and `ulong`), such as `i` for `int`, followed by an
+  uppercase letter.
+- The identifiers specified with the configuration file `StyleChecker.xml` must
+  not be used.
 
-You can specify identifiers which are not allowed to use,
-with the configuration file `StyleChecker.xml`.
-For example, if you would like to make sure that `flag` and `flags` are not
-used for identifiers, edit `StyleChecker.xml` file as follows:
+### Target parameters
+
+This analyzer inspects parameters declared in various contexts, including:
+
+- Method parameters
+- Constructor parameters
+- Local function parameters
+- Lambda expression and anonymous method parameters
+
+### Disallowed identifiers
+
+You can specify the identifiers that must not be used with the configuration
+file `StyleChecker.xml`. For example, if you would like to make sure that
+`flag` and `flags` are not used for identifiers, edit the `StyleChecker.xml`
+file as follows:
 
 ```xml
 <?xml version="1.0" encoding="utf-8" ?>
@@ -49,10 +62,9 @@ used for identifiers, edit `StyleChecker.xml` file as follows:
 </config>
 ```
 
-The `ThoughtlessName` element can have `disallow` elements
-as its child elements,
-and the `id` attribute of the `disallow` element specifies the identifier
-that is not allowed to use.
+The `ThoughtlessName` element can have zero or more `disallow` child elements.
+The `id` attribute of a `disallow` element specifies an identifier that must
+not be used.
 
 ## Code fix
 
@@ -63,11 +75,9 @@ The code fix is not provided.
 ### Diagnostic
 
 ```csharp
-public void Method(Stream inputStream)
+public void Method(Stream inputStream, StringBuilder sb)
 {
-    var sb = new StringBuilder();
     var br = new BinaryReader(inputStream);
-
     var iResult = "hello".IndexOf('e');
     ⋮
 ```

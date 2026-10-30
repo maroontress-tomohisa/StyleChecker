@@ -11,7 +11,7 @@
 
 ## Summary
 
-A semicolon must not be preceded by a white space.
+A semicolon must not be preceded by whitespace.
 
 ## Default severity
 
@@ -19,15 +19,16 @@ Warning
 
 ## Description
 
-In general, semicolons are not preceded by a space.
+In general, semicolons are not preceded by whitespace (including a line break).
 
 Note that this analyzer and the [NoSpaceAfterSemicolon][] analyzer are intended
-to be used together and replace [SA1002][] with them, allowing us to write an
+to be used together as replacements for [SA1002][], allowing us to write an
 infinite `for` loop with `for (;;)`.
 
 ## Code fix
 
-The code fix provides an option eliminating spaces before the semicolon.
+The code fix provides an option to eliminate the whitespace (including a line
+break) before the semicolon.
 
 ## Example
 

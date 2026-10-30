@@ -11,7 +11,7 @@
 
 ## Summary
 
-Use `T` as the type parameter name if the type parameter is single.
+Use `T` as the type parameter name if there is only one type parameter.
 
 ## Default severity
 
@@ -19,16 +19,16 @@ Warning
 
 ## Description
 
-[Names of Classes, Structs, and Interfaces][names] \[[1](#ref1)\] are cited as
-follows:
+The guideline for [Names of Classes, Structs, and Interfaces][names]
+\[[1](#ref1)\] states:
 
 > ### Names of Generic Type Parameters
 >
 > - ✓ Consider using `T` as the type parameter name for types with one
 >   single-letter type parameter.
 
-However, renaming the type parameter name to `T` may cause a compilation
-error/warning or change the meaning, so some cases must be excluded.
+However, renaming a type parameter to `T` can cause a compilation error, a
+warning, or a change in meaning, so some cases must be excluded.
 
 > 🛠️ **Changed**
 >
@@ -38,11 +38,12 @@ error/warning or change the meaning, so some cases must be excluded.
 ### How to decide if renaming is possible
 
 Suppose you want to know if the type parameter `NotT` can be renamed to `T`
-without causing a compilation error or warning and changing the meaning.
+without causing a compilation error or warning and without changing the
+meaning.
 
-First, we will discuss the case where a syntax node with the type parameter
-`NotT` is a type _C_ (e.g., `class`, `struct`, etc.). We cannot rename `NotT` to
-`T` in the following cases:
+First, we will discuss the case where `NotT` is a type parameter of a type _C_
+(e.g., a `class` or a `struct`). We cannot rename `NotT` to `T` in the
+following cases:
 
 - The type name of _C_ is `T`.
 - One of the members of type _C_ is named `T`.
@@ -71,12 +72,13 @@ public sealed class U<NotT>
 In the example above, the member named `T` is a method, but it can also be a
 field, property, delegate, event, or inner type.
 
-We also cannot rename it to avoid compilation warnings in the following cases:
+We also cannot rename it to `T` in the following cases, because doing so
+causes compilation warnings:
 
-- The type _C_ has the syntax nodes containing the type parameter `T` inside
-  _C_.
-- One of the ancestors of type _C_ is the syntax node containing the type
-  parameter `T`.
+- The type _C_ contains a generic declaration (a nested type, a method, etc.)
+  that declares a type parameter named `T`.
+- An enclosing type of the type _C_ already declares a type parameter named
+  `T`.
 
 For example:
 
@@ -110,18 +112,18 @@ public sealed class U<T>
 }
 ```
 
-In some cases, we change the meaning of `T` when we rename `NotT` to `T`. If
-there is a token named `T` inside type _C_, `NotT` cannot be renamed to `T`
-unless `T` is the type name and the declaration of `T` is inside _C_. For
-example:
+Renaming `NotT` to `T` is also unsafe if it changes what an existing reference
+to `T` resolves to. If there is a token named `T` inside the type _C_, `NotT`
+cannot be renamed to `T`, unless the token refers to a type named `T` that is
+declared inside _C_. For example:
 
 ```cs
 public sealed class U
 {
     public sealed class Inner
     {
-        // Renaming NotT to T causes a change the meaning of T in C<NotT>:
-        // U.T -> T in C<T>
+        // Renaming NotT to T changes the meaning of T in C<NotT>:
+        // U.T becomes the type parameter T of C<T>.
         public static class C<NotT>
         {
             public static T? Default { get; }
@@ -150,13 +152,12 @@ public sealed class C<NotT>
 }
 ```
 
-Next, we will discuss the case where a syntax node with the type parameter
-`NotT` is a member _M_ (e.g., a method, etc.). We cannot rename `NotT` to `T`
-in the following cases:
+Next, we will discuss the case where `NotT` is a type parameter of a method or
+a local function _M_. We cannot rename `NotT` to `T` in the following cases:
 
-- The member _M_ has a syntax token named `T` inside _M_.
-- One of the ancestors of the member _M_ is the syntax node containing the type
-  parameter `T`.
+- _M_ contains a token named `T`.
+- An enclosing type, method, or local function of _M_ already declares a type
+  parameter named `T`.
 
 For example:
 
@@ -194,6 +195,23 @@ public sealed class C<T>
     {
         // Renaming NotT to T causes a warning CS0693 at the line /*💀*/
         /*💀*/ public static void M<NotT>()
+        {
+        }
+    }
+}
+
+```
+
+If _M_ is a local function declared in a method that already declares `T`,
+CS8387 is reported instead of CS0693:
+
+```cs
+public sealed class C
+{
+    public static void M<T>()
+    {
+        // Renaming NotT to T causes a warning CS8387 at the line /*💀*/
+        /*💀*/ static void Local<NotT>()
         {
         }
     }

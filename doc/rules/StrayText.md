@@ -12,7 +12,7 @@
 ## Summary
 
 Text in the [Documentation Comments][microsoft:csharp-documentation-comments]
-\[[1](#ref1)\] must be inside any XML tag.
+\[[1](#ref1)\] must be inside an XML element.
 
 ## Default severity
 
@@ -20,11 +20,10 @@ Warning
 
 ## Description
 
-The documentation comments must not have the top-level text,
-which is not in the XML tag.
-Such a stray text should be fixed.
+Documentation comments must not contain top-level text outside an XML element.
+Such stray text should be fixed.
 
-For example, I have seen the following code in a certain OSS project:
+For example, the following code appeared in a certain OSS project:
 
 ```csharp
 /// This class is...
@@ -34,9 +33,9 @@ public class DocumentCommentIsNotInsideTag
 }
 ```
 
-The author probably missed the `summary` tag.
+The author probably missed the `summary` element.
 
-Similarly, I have also seen the following code:
+Code like the following also occurs in practice:
 
 ```csharp
 /// <summary>
@@ -54,9 +53,8 @@ Perhaps the author forgot to delete the text.
 
 ## Code fix
 
-The code fix is not provided.
-Surround the text with the proper tags,
-or move the text to the right location.
+The code fix is not provided. Surround the text with the proper tags, or move
+the text to the right location.
 
 ## Example
 
