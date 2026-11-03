@@ -1,130 +1,129 @@
-namespace StyleChecker.Test.Cleaning.UnusedVariable
+namespace StyleChecker.Test.Cleaning.UnusedVariable;
+
+using System;
+using System.Collections.Generic;
+using System.Runtime.InteropServices;
+using StyleChecker.Annotations;
+
+public sealed class Okay
 {
-    using System;
-    using System.Collections.Generic;
-    using System.Runtime.InteropServices;
-    using StyleChecker.Annotations;
+    private int used;
 
-    public sealed class Okay
+    public Okay(int used)
     {
-        private int used;
+        this.used = used;
+    }
 
-        public Okay(int used)
+    public int GetValue()
+    {
+        var s = used;
+        return s;
+    }
+
+    public void SetValue(int used)
+    {
+        this.used = used;
+    }
+
+    public void PatternMatching(object o)
+    {
+        if (o is string s)
         {
-            this.used = used;
+            used = int.Parse(s);
+        }
+    }
+
+    public void OutVar(Dictionary<string, string> map)
+    {
+        if (map.TryGetValue("key", out var v))
+        {
+            used = int.Parse(v);
+        }
+    }
+
+    public abstract class Abstract
+    {
+        public abstract void Method(int unused);
+
+        public virtual void CustomizePoint(int usedBySubclass)
+        {
         }
 
-        public int GetValue()
+        [DllImport("User32.dll")]
+        public static extern void ExternMethod(int unused);
+    }
+
+    public partial class Partial
+    {
+        partial void PartialMethod(int unused);
+    }
+
+    public interface IInterface
+    {
+        void Method(int unused);
+    }
+
+    public sealed class Concrete : Abstract
+    {
+        public override void Method(int value)
         {
-            var s = used;
-            return s;
+            CustomizePoint(value);
         }
 
-        public void SetValue(int used)
+        public override void CustomizePoint([Unused] int ignored)
         {
-            this.used = used;
         }
+    }
 
-        public void PatternMatching(object o)
+    public void StartWithAt(int @baz, Dictionary<string, string> map)
+    {
+        this.used = @baz;
+        var @foo = "string";
+        if (@foo is string @stringFoo)
         {
-            if (o is string s)
-            {
-                used = int.Parse(s);
-            }
+            this.used = int.Parse(@stringFoo);
         }
-
-        public void OutVar(Dictionary<string, string> map)
+        if (map.TryGetValue("key", out var @bar))
         {
-            if (map.TryGetValue("key", out var v))
-            {
-                used = int.Parse(v);
-            }
+            this.used = int.Parse(@bar);
         }
+    }
 
-        public abstract class Abstract
+    public void ForEach()
+    {
+        var all = new[] { "a", "b", "c", };
+        foreach (var e in all)
         {
-            public abstract void Method(int unused);
-
-            public virtual void CustomizePoint(int usedBySubclass)
-            {
-            }
-
-            [DllImport("User32.dll")]
-            public static extern void ExternMethod(int unused);
+            Console.WriteLine(e);
         }
+    }
 
-        public partial class Partial
+    public void Catch()
+    {
+        try
         {
-            partial void PartialMethod(int unused);
+            Console.WriteLine("a");
         }
-
-        public interface IInterface
+        catch (Exception e)
         {
-            void Method(int unused);
+            Console.WriteLine(e.ToString());
         }
-
-        public sealed class Concrete : Abstract
+        try
         {
-            public override void Method(int value)
-            {
-                CustomizePoint(value);
-            }
-
-            public override void CustomizePoint([Unused] int ignored)
-            {
-            }
+            Console.WriteLine("a");
         }
-
-        public void StartWithAt(int @baz, Dictionary<string, string> map)
+        catch (Exception)
         {
-            this.used = @baz;
-            var @foo = "string";
-            if (@foo is string @stringFoo)
-            {
-                this.used = int.Parse(@stringFoo);
-            }
-            if (map.TryGetValue("key", out var @bar))
-            {
-                this.used = int.Parse(@bar);
-            }
+            Console.WriteLine("Exception thrown");
         }
+    }
 
-        public void ForEach()
+    public void Lambda()
+    {
+        void Print(string s, Func<string, string> func)
         {
-            var all = new[] { "a", "b", "c", };
-            foreach (var e in all)
-            {
-                Console.WriteLine(e);
-            }
+            Console.WriteLine(func(s));
         }
-
-        public void Catch()
-        {
-            try
-            {
-                Console.WriteLine("a");
-            }
-            catch (Exception e)
-            {
-                Console.WriteLine(e.ToString());
-            }
-            try
-            {
-                Console.WriteLine("a");
-            }
-            catch (Exception)
-            {
-                Console.WriteLine("Exception thrown");
-            }
-        }
-
-        public void Lambda()
-        {
-            void Print(string s, Func<string, string> func)
-            {
-                Console.WriteLine(func(s));
-            }
-            Print("foo", s => "bar");
-        }
+        Print("foo", s => "bar");
     }
 }

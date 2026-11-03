@@ -1,7 +1,6 @@
 namespace TestSuite.Cleaning.UnusedVariable;
 
 using System.Collections.Generic;
-using System.Collections.Immutable;
 using BeliefCrucible;
 using Maroontress.Roastery;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
@@ -46,10 +45,6 @@ public sealed class AnalyzerTest : DiagnosticVerifier
                 Analyzer.DiagnosticId,
                 $"The {type} '{name}': {detail}.");
         }
-        var ignoreIds = ImmutableArray.Create("CS0219");
-        VerifyDiagnostic(
-            code,
-            Atmosphere.Default.WithExcludeIds(ignoreIds),
-            Expected);
+        VerifyDiagnostic(code, Atmosphere.Default, Expected);
     }
 }
