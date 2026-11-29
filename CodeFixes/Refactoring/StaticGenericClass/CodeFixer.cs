@@ -15,6 +15,7 @@ using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.CodeAnalysis.FindSymbols;
 using Microsoft.CodeAnalysis.Formatting;
+using Microsoft.CodeAnalysis.Simplification;
 using StyleChecker.Analyzers;
 using StyleChecker.Analyzers.Refactoring.StaticGenericClass;
 using StyleChecker.CodeFixes;
@@ -392,8 +393,10 @@ public sealed class CodeFixer : AbstractCodeFixProvider
             changeMap,
             document,
             root,
+            model,
             newIdentifier,
-            documentGroups);
+            documentGroups,
+            cancellationToken);
         root = root.ReplaceNodes(
             changeMap.Keys, (original, n) => changeMap[original]);
 
@@ -444,35 +447,103 @@ public sealed class CodeFixer : AbstractCodeFixProvider
            cancellationToken);
         var newRoot = root.ReplaceNode(currentNode, formattedNode);
         solution = solution.WithDocumentSyntaxRoot(document.Id, newRoot);
-        return await UpdateReferencingDocumentsAsync(
+        solution = await UpdateReferencingDocumentsAsync(
                 document,
                 documentGroups,
                 newIdentifier,
                 solution,
                 cancellationToken)
             .ConfigureAwait(false);
+        var documentIds = documentGroups.Select(g => g.Key.Id)
+            .Append(document.Id)
+            .Distinct();
+        foreach (var id in documentIds)
+        {
+            if (solution.GetDocument(id) is not {} changedDocument)
+            {
+                continue;
+            }
+            var simplifiedDocument = await Simplifier.ReduceAsync(
+                    changedDocument,
+                    Simplifier.Annotation,
+                    cancellationToken: cancellationToken)
+                .ConfigureAwait(false);
+            var formattedDocument = await Formatter.FormatAsync(
+                    simplifiedDocument,
+                    Formatter.Annotation,
+                    cancellationToken: cancellationToken)
+                .ConfigureAwait(false);
+            solution = formattedDocument.Project.Solution;
+        }
+        return solution;
     }
 
     private static void UpdateMainDocument(
         Dictionary<SyntaxNode, SyntaxNode> changeMap,
         Document document,
         SyntaxNode root,
+        SemanticModel model,
         SyntaxToken newNameToken,
-        IEnumerable<IGrouping<Document, ReferenceLocation>> documentGroups)
+        IEnumerable<IGrouping<Document, ReferenceLocation>> documentGroups,
+        CancellationToken cancellationToken)
     {
-        var newIdentifier = SyntaxFactory.IdentifierName(newNameToken);
         if (documentGroups.FirstOrDefault(g => g.Key.Equals(document))
             is not {} mainDocumentGroup)
         {
             return;
         }
-        var nodes = mainDocumentGroup.Select(
-                w => root.FindNode(w.Location.SourceSpan))
-            .Where(n => n.IsKind(SyntaxKind.GenericName))
-            .ToList();
+        UpdateReferences(
+            changeMap,
+            root,
+            model,
+            newNameToken,
+            mainDocumentGroup,
+            cancellationToken);
+    }
+
+    private static void UpdateReferences(
+        Dictionary<SyntaxNode, SyntaxNode> changeMap,
+        SyntaxNode root,
+        SemanticModel model,
+        SyntaxToken newNameToken,
+        IEnumerable<ReferenceLocation> references,
+        CancellationToken cancellationToken)
+    {
+        var semanticRoot = model.SyntaxTree.GetRoot(cancellationToken);
+        var nodes = references.Select(
+                w => semanticRoot.FindNode(w.Location.SourceSpan))
+            .OfType<GenericNameSyntax>();
         foreach (var n in nodes)
         {
-            changeMap[n] = newIdentifier;
+            var className = root.FindNode(n.Span);
+            changeMap[className] = SyntaxFactory.IdentifierName(newNameToken)
+                .WithTriviaFrom(className);
+            var access = n.Parent as MemberAccessExpressionSyntax;
+            if (access?.Name == n)
+            {
+                access = access.Parent as MemberAccessExpressionSyntax;
+            }
+            if (access is null
+                || model.GetSymbolInfo(access, cancellationToken).Symbol
+                    is not IMethodSymbol method)
+            {
+                continue;
+            }
+            var methodTypeArguments = access.Name is GenericNameSyntax generic
+                ? generic.TypeArgumentList.Arguments
+                : SyntaxFactory.SeparatedList(method.TypeArguments.Select(
+                    t => SyntaxFactory.ParseTypeName(t.ToDisplayString(
+                            SymbolDisplayFormat.FullyQualifiedFormat))
+                        .WithAdditionalAnnotations(Simplifier.Annotation)));
+            var typeArguments = n.TypeArgumentList.Arguments
+                .AddRange(methodTypeArguments);
+            var methodName = root.FindNode(access.Name.Span);
+            changeMap[methodName] = SyntaxFactory.GenericName(
+                    access.Name.Identifier,
+                    SyntaxFactory.TypeArgumentList(typeArguments))
+                .WithTriviaFrom(methodName)
+                .WithAdditionalAnnotations(
+                    Simplifier.Annotation, Formatter.Annotation);
         }
     }
 
@@ -483,7 +554,6 @@ public sealed class CodeFixer : AbstractCodeFixProvider
         Solution solution,
         CancellationToken cancellationToken)
     {
-        var newIdentifier = SyntaxFactory.IdentifierName(newNameToken);
         var newSolution = solution;
         var groups = documentGroups.Where(g => !g.Key.Equals(document))
             .ToList();
@@ -492,13 +562,20 @@ public sealed class CodeFixer : AbstractCodeFixProvider
             var id = g.Key.Id;
             if (newSolution.GetDocument(id) is not {} d
                 || await d.GetSyntaxRootAsync(cancellationToken)
-                    .ConfigureAwait(false) is not {} root)
+                    .ConfigureAwait(false) is not {} root
+                || await g.Key.GetSemanticModelAsync(cancellationToken)
+                    .ConfigureAwait(false) is not {} model)
             {
                 continue;
             }
-            var changeMap = g.Select(w => root.FindNode(w.Location.SourceSpan))
-                .Where(n => n.IsKind(SyntaxKind.GenericName))
-                .ToDictionary(n => n, n => newIdentifier);
+            var changeMap = new Dictionary<SyntaxNode, SyntaxNode>();
+            UpdateReferences(
+                changeMap,
+                root,
+                model,
+                newNameToken,
+                g,
+                cancellationToken);
             var newRoot = root.ReplaceNodes(
                 changeMap.Keys,
                 (original, node) => changeMap[original]);

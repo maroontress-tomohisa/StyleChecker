@@ -27,6 +27,11 @@ the type parameter `T` can be inferred from the argument or return value.
 The code fix provides an option moving the type parameters from the static
 class to its methods.
 
+At call sites, the class's type arguments are prepended to the method's type
+arguments. Type arguments are omitted only when type inference preserves the
+same method and types. For example, `Code<string>.Method(null)` becomes
+`Code.Method<string>(null)`, since `null` does not provide a type to infer.
+
 ## Example
 
 ### Diagnostic
