@@ -8,5 +8,9 @@ public static class ReferencedCode
     {
     }
 
+    public static void Pair<T, U>(T first, U second)
+    {
+    }
+
     public static T Identity<T>(T instance) => instance;
 }

@@ -88,6 +88,9 @@ public static class Reference
     public static void Caller()
     {
         Code<string>.Method("hello");
+        Code<string>.Method(null);
+        Code<string>.Method(default);
+        Code<object>.Method("hello");
     }
 }
 
@@ -125,4 +128,24 @@ public static class UserOfConstantAndMethods
 {
     public const int Max = ConstantAndMethods<int>.Max;
     public const string Name = ConstantAndMethods<string>.Name;
+}
+
+public static class InferenceIsNotAvailable<T>
+//@                 ^InferenceIsNotAvailable
+{
+    public static void Method<U>(T value, U anotherValue)
+    {
+    }
+}
+
+public static class UserOfInferenceIsNotAvailable
+{
+    public static void Caller()
+    {
+        InferenceIsNotAvailable<string>.Method<string>("hello", "world");
+        InferenceIsNotAvailable<string>.Method<string>(null, null);
+        InferenceIsNotAvailable<string>.Method<string>("hello", null);
+        InferenceIsNotAvailable<string>.Method(null, "world");
+        InferenceIsNotAvailable<string>.Method("hello", 42);
+    }
 }

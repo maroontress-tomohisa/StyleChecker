@@ -125,3 +125,13 @@ public static class MldcStyleMultiTypeParamCode<T, U>
     {
     }
 }
+
+public static class MultiTypeParamReference
+{
+    public static void Caller()
+    {
+        MultiTypeParamCode<string, object>.Method(null, null);
+        MultiTypeParamCode<string, object>.Method("first", "second");
+        MultiTypeParamCode<string, string>.Method("first", "second");
+    }
+}
