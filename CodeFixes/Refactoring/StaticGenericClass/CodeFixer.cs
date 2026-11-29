@@ -15,6 +15,7 @@ using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.CodeAnalysis.FindSymbols;
 using Microsoft.CodeAnalysis.Formatting;
+using Microsoft.CodeAnalysis.Simplification;
 using StyleChecker.Analyzers;
 using StyleChecker.Analyzers.Refactoring.StaticGenericClass;
 using StyleChecker.CodeFixes;
@@ -388,10 +389,11 @@ public sealed class CodeFixer : AbstractCodeFixProvider
             .GroupBy(w => w.Document);
         var changeMap = new Dictionary<SyntaxNode, SyntaxNode>();
         root = root.TrackNodes(node);
+        var rootModel = new RootModel(cancellationToken, root, model);
         UpdateMainDocument(
             changeMap,
             document,
-            root,
+            rootModel,
             newIdentifier,
             documentGroups);
         root = root.ReplaceNodes(
@@ -444,35 +446,245 @@ public sealed class CodeFixer : AbstractCodeFixProvider
            cancellationToken);
         var newRoot = root.ReplaceNode(currentNode, formattedNode);
         solution = solution.WithDocumentSyntaxRoot(document.Id, newRoot);
-        return await UpdateReferencingDocumentsAsync(
+        solution = await UpdateReferencingDocumentsAsync(
                 document,
                 documentGroups,
                 newIdentifier,
                 solution,
                 cancellationToken)
             .ConfigureAwait(false);
+        var documentIds = documentGroups.Select(g => g.Key.Id)
+            .Append(document.Id)
+            .Distinct();
+        foreach (var id in documentIds)
+        {
+            if (solution.GetDocument(id) is not {} changedDocument)
+            {
+                continue;
+            }
+            solution = changedDocument.Project.Solution;
+        }
+        return solution;
     }
 
     private static void UpdateMainDocument(
         Dictionary<SyntaxNode, SyntaxNode> changeMap,
         Document document,
-        SyntaxNode root,
+        RootModel rootModel,
         SyntaxToken newNameToken,
         IEnumerable<IGrouping<Document, ReferenceLocation>> documentGroups)
     {
-        var newIdentifier = SyntaxFactory.IdentifierName(newNameToken);
         if (documentGroups.FirstOrDefault(g => g.Key.Equals(document))
             is not {} mainDocumentGroup)
         {
             return;
         }
-        var nodes = mainDocumentGroup.Select(
-                w => root.FindNode(w.Location.SourceSpan))
-            .Where(n => n.IsKind(SyntaxKind.GenericName))
-            .ToList();
+        UpdateReferences(
+            changeMap,
+            rootModel,
+            newNameToken,
+            mainDocumentGroup);
+    }
+
+    private static void UpdateReferences(
+        Dictionary<SyntaxNode, SyntaxNode> changeMap,
+        RootModel rootModel,
+        SyntaxToken newNameToken,
+        IEnumerable<ReferenceLocation> references)
+    {
+        var semanticRoot = rootModel.GetModelRoot();
+        /*
+            - `rootModel.Model`: The semantic model corresponding to the
+              original syntax tree
+            - `rootModel.Root`: The syntax tree containing the replacement
+              targets, used to retrieve nodes for registration in `changeMap`
+            - `semanticRoot`: The original syntax tree corresponding to
+              `model`, used to inspect methods and types
+
+            ### Why separate them?
+
+            A `SemanticModel` corresponds to a specific `SyntaxTree`. Nodes
+            passed to methods such as `GetSymbolInfo` must generally belong to
+            that syntax tree. Even if the text is identical, nodes from a
+            different syntax tree cannot be used.
+
+            The calling `Move` method, however, performs the following
+            operation:
+
+            ```csharp
+            root = root.TrackNodes(node);
+            ```
+
+            This creates a new root with tracking annotations. Although the
+            source text remains unchanged, it must be distinguished from the
+            syntax tree referenced by the original model.
+
+            ### How they are used in this process
+
+            ```csharp
+            var semanticRoot = model.SyntaxTree.GetRoot(cancellationToken);
+            ```
+
+            The `n` and `access` nodes obtained from this tree are used for
+            semantic analysis.
+
+            In contrast, the replacement targets are retrieved from `root` as
+            the nodes at the corresponding locations.
+
+            ```csharp
+            var className = root.FindNode(n.Span);
+            var methodName = root.FindNode(access.Name.Span);
+            ```
+
+            By using these nodes as keys in `changeMap`, the subsequent
+            `root.ReplaceNodes(...)` call replaces the correct nodes.
+
+            In short, the original tree is used to analyze semantics, and the
+            target tree is used for replacement.
+
+            This `Span`-based matching assumes that the target positions have
+            not changed in either tree. It works here because `TrackNodes` does
+            not change the source text, but it cannot be used unchanged if an
+            earlier edit changes the text length.
+        */
+        var nodes = references.Select(
+                w => semanticRoot.FindNode(w.Location.SourceSpan))
+            .OfType<GenericNameSyntax>();
+        var id = SyntaxFactory.IdentifierName(newNameToken);
         foreach (var n in nodes)
         {
-            changeMap[n] = newIdentifier;
+            var className = rootModel.FindNode(n.Span);
+            changeMap[className] = id.WithTriviaFrom(className);
+            /*
+                `n` is the `GenericNameSyntax` corresponding to the class name,
+                such as `C<string>`. Regardless of whether a namespace
+                qualifier is present, we need to obtain the member access for
+                the method.
+
+                - Without a namespace qualifier: `C<string>.Method(...)`
+                - With a namespace qualifier: `Namespace.C<string>.Method(...)`
+
+                ### 1. Without a namespace qualifier
+
+                The syntax tree relationships are as follows:
+
+                ```plaintext
+                MemberAccessExpression <- n.Parent
+                ├─ Expression: C<string> <- n
+                └─ Name: Method
+                ```
+
+                In this case, `n.Parent` is already the desired
+                `C<string>.Method`.
+
+                ### 2. With a namespace qualifier
+
+                In this case, the member accesses are nested, and the syntax
+                tree relationships are as follows:
+
+                ```plaintext
+                MemberAccessExpression <- This is the desired access
+                ├─ Expression:
+                │  MemberAccessExpression <- n.Parent
+                │  ├─ Expression: Namespace
+                │  └─ Name: C<string> <- n
+                └─ Name: Method
+                ```
+
+                In this case, `n.Parent.Parent` is the desired
+                `Namespace.C<string>.Method`.
+
+                The initial `n.Parent` is not access to the method; it is
+                `Namespace.C<string>`.
+            */
+            var access = n.Parent as MemberAccessExpressionSyntax;
+            if (access?.Name == n)
+            {
+                access = access.Parent as MemberAccessExpressionSyntax;
+            }
+            if (access is null
+                || rootModel.GetSymbol(access) is not IMethodSymbol method)
+            {
+                continue;
+            }
+            /*
+                This determines whether the type arguments are explicitly
+                specified at the call site.
+
+                | Call syntax                  | `access.Name` type                   |
+                | :---                         | :---                                 |
+                | `C<string>.Method<int>(...)` | `GenericNameSyntax` (`Method<int>`)  |
+                | `C<string>.Method(...)`      | `IdentifierNameSyntax` (`Method`)    |
+
+                ### Why the syntax is checked instead of `method`
+
+                `IMethodSymbol` represents the meaning of a method and contains
+                both explicitly specified and inferred type arguments. For
+                example, if the method is `Method<U>(U value)`,
+                `method.TypeArguments` is `int` in both of the following calls:
+
+                ```csharp
+                // Explicit
+                C<string>.Method<int>(42);
+
+                // Inferred
+                C<string>.Method(42);
+                ```
+
+                Therefore, `method.IsGenericMethod` and `method.TypeArguments`
+                cannot distinguish whether the type arguments were written in
+                the source.
+
+                ### Purpose of this branch
+
+                - If type arguments are explicit: reuse the existing
+                  `TypeArgumentList.Arguments`.
+                - If type arguments are not explicit: generate syntax for the
+                  inferred types from `method.TypeArguments`. The result is
+                  empty for a non-generic method.
+
+                It would also be possible to generate everything from
+                `method.TypeArguments`, but reusing the existing syntax
+                preserves the original notation, such as type aliases and
+                comments.
+
+                This branch does not check whether the method is generic; it
+                checks whether reusable syntax for explicitly specified type
+                arguments exists.
+            */
+            var methodTypeArguments = access.Name is GenericNameSyntax generic
+                ? generic.TypeArgumentList.Arguments
+                : SyntaxFactory.SeparatedList(method.TypeArguments.Select(
+                    t => SyntaxFactory.ParseTypeName(t.ToDisplayString(
+                            SymbolDisplayFormat.FullyQualifiedFormat))
+                        .WithAdditionalAnnotations(Simplifier.Annotation)));
+            var typeArguments = n.TypeArgumentList.Arguments
+                .AddRange(methodTypeArguments);
+            var methodName = rootModel.FindNode(access.Name.Span);
+            /*
+                Mark simplification targets with `Simplifier.Annotation`. When
+                `Simplifier.ReduceAsync(...)` is called later, Roslyn
+                determines, based on semantic analysis, whether the type
+                arguments can be omitted safely.
+
+                ```csharp
+                // -> Method("hello", 42)
+                Method<string, int>("hello", 42)
+
+                // -> Preserve the type arguments (string cannot be inferred)
+                Method<string, int>(null, 42)
+                ```
+
+                This implementation explicitly specifies all correct type
+                arguments first and leaves removal of unnecessary type
+                arguments to Roslyn.
+            */
+            changeMap[methodName] = SyntaxFactory.GenericName(
+                    access.Name.Identifier,
+                    SyntaxFactory.TypeArgumentList(typeArguments))
+                .WithTriviaFrom(methodName)
+                .WithAdditionalAnnotations(
+                    Simplifier.Annotation, Formatter.Annotation);
         }
     }
 
@@ -483,22 +695,24 @@ public sealed class CodeFixer : AbstractCodeFixProvider
         Solution solution,
         CancellationToken cancellationToken)
     {
-        var newIdentifier = SyntaxFactory.IdentifierName(newNameToken);
         var newSolution = solution;
         var groups = documentGroups.Where(g => !g.Key.Equals(document))
             .ToList();
         foreach (var g in groups)
         {
-            var id = g.Key.Id;
-            if (newSolution.GetDocument(id) is not {} d
-                || await d.GetSyntaxRootAsync(cancellationToken)
-                    .ConfigureAwait(false) is not {} root)
+            var factory = new RootModelFactory(cancellationToken);
+            if (newSolution.GetDocument(g.Key.Id) is not {} d
+                || await factory.New(g.Key) is not {} rootModel)
             {
                 continue;
             }
-            var changeMap = g.Select(w => root.FindNode(w.Location.SourceSpan))
-                .Where(n => n.IsKind(SyntaxKind.GenericName))
-                .ToDictionary(n => n, n => newIdentifier);
+            var root = rootModel.Root;
+            var changeMap = new Dictionary<SyntaxNode, SyntaxNode>();
+            UpdateReferences(
+                changeMap,
+                rootModel,
+                newNameToken,
+                g);
             var newRoot = root.ReplaceNodes(
                 changeMap.Keys,
                 (original, node) => changeMap[original]);
