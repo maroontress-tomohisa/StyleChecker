@@ -155,5 +155,11 @@ namespace StyleChecker.Test.Naming.ThoughtlessName
             {
             }
         }
+
+        public void NativeInts(nint nValue, nuint nuValue, nuint nOther)
+        //@                         ^h,nValue,nint
+        //@                                       ^h,nuValue,nuint
+        {
+        }
     }
 }

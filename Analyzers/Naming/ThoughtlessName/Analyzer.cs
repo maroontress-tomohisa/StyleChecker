@@ -28,50 +28,18 @@ public sealed class Analyzer : AbstractAnalyzer
 
     private static readonly DiagnosticDescriptor Rule = NewRule();
 
-    private static readonly ImmutableHashSet<SpecialType>
-            SinglePrefixTypeSet = [
-        SpecialType.System_Boolean,
-        SpecialType.System_Byte,
-        SpecialType.System_Int16,
-        SpecialType.System_Char,
-        SpecialType.System_Int32,
-        SpecialType.System_Int64,
-        SpecialType.System_Single,
-        SpecialType.System_Double,
-        SpecialType.System_Object,
-        SpecialType.System_String,
-        SpecialType.System_Decimal];
-
-    private static readonly ImmutableHashSet<SpecialType>
-            DoublePrefixTypeSet = [
-        SpecialType.System_SByte,
-        SpecialType.System_UInt16,
-        SpecialType.System_UInt32,
-        SpecialType.System_UInt64];
-
-    private static readonly IReadOnlyDictionary<SpecialType, string>
-        SpecialTypeNameMap = new Dictionary<SpecialType, string>()
-    {
-        [SpecialType.System_Object] = "object",
-        [SpecialType.System_Boolean] = "bool",
-        [SpecialType.System_Char] = "char",
-        [SpecialType.System_SByte] = "sbyte",
-        [SpecialType.System_Byte] = "byte",
-        [SpecialType.System_Int16] = "short",
-        [SpecialType.System_UInt16] = "ushort",
-        [SpecialType.System_Int32] = "int",
-        [SpecialType.System_UInt32] = "uint",
-        [SpecialType.System_Int64] = "long",
-        [SpecialType.System_UInt64] = "ulong",
-        [SpecialType.System_Decimal] = "decimal",
-        [SpecialType.System_Single] = "float",
-        [SpecialType.System_Double] = "double",
-        [SpecialType.System_String] = "string",
-    };
-
     /// <inheritdoc/>
-    public override ImmutableArray<DiagnosticDescriptor>
-        SupportedDiagnostics => [Rule];
+    public override ImmutableArray<DiagnosticDescriptor> SupportedDiagnostics
+        => [Rule];
+
+    private static ImmutableHashSet<SpecialType> SinglePrefixTypeSet { get; }
+        = NewSinglePrefixTypeSet();
+
+    private static ImmutableHashSet<SpecialType> DoublePrefixTypeSet { get; }
+        = NewDoublePrefixTypeSet();
+
+    private static IReadOnlyDictionary<SpecialType, string>
+        SpecialTypeNameMap { get; } = NewSpecialTypeNameMap();
 
     /// <inheritdoc/>
     private protected override void Register(AnalysisContext context)
@@ -79,6 +47,49 @@ public sealed class Analyzer : AbstractAnalyzer
         ConfigBank.LoadRootConfig(context, StartAction);
         context.EnableConcurrentExecution();
     }
+
+    private static ImmutableHashSet<SpecialType> NewSinglePrefixTypeSet()
+        => [SpecialType.System_Boolean,
+            SpecialType.System_Byte,
+            SpecialType.System_Int16,
+            SpecialType.System_Char,
+            SpecialType.System_Int32,
+            SpecialType.System_Int64,
+            SpecialType.System_IntPtr,
+            SpecialType.System_Single,
+            SpecialType.System_Double,
+            SpecialType.System_Object,
+            SpecialType.System_String,
+            SpecialType.System_Decimal];
+
+    private static ImmutableHashSet<SpecialType> NewDoublePrefixTypeSet()
+        => [SpecialType.System_SByte,
+            SpecialType.System_UInt16,
+            SpecialType.System_UInt32,
+            SpecialType.System_UInt64,
+            SpecialType.System_UIntPtr];
+
+    private static Dictionary<SpecialType, string> NewSpecialTypeNameMap()
+        => new()
+        {
+            [SpecialType.System_Object] = "object",
+            [SpecialType.System_Boolean] = "bool",
+            [SpecialType.System_Char] = "char",
+            [SpecialType.System_SByte] = "sbyte",
+            [SpecialType.System_Byte] = "byte",
+            [SpecialType.System_Int16] = "short",
+            [SpecialType.System_UInt16] = "ushort",
+            [SpecialType.System_Int32] = "int",
+            [SpecialType.System_UInt32] = "uint",
+            [SpecialType.System_Int64] = "long",
+            [SpecialType.System_UInt64] = "ulong",
+            [SpecialType.System_Decimal] = "decimal",
+            [SpecialType.System_Single] = "float",
+            [SpecialType.System_Double] = "double",
+            [SpecialType.System_String] = "string",
+            [SpecialType.System_IntPtr] = "nint",
+            [SpecialType.System_UIntPtr] = "nuint",
+        };
 
     private static DiagnosticDescriptor NewRule()
     {
