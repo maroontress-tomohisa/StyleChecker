@@ -62,17 +62,27 @@ public sealed class Analyzer : AbstractAnalyzer
             && p.RefKind == RefKind.None
             && !p.IsOptional);
 
+    private static bool IsInvalidTypeArgument(ITypeSymbol type)
+    {
+        return type.IsStatic
+            || type.IsRefLikeType
+            || type.SpecialType is SpecialType.System_Void
+            || type is IPointerTypeSymbol
+            || type is IFunctionPointerTypeSymbol
+            || type is INamedTypeSymbol { IsUnboundGenericType: true };
+    }
+
     private static bool IsEveryArgumentTypeofOperator(
          IEnumerable<IInvocationOperation> invocations, int i)
     {
-        static bool IsNonStaticTypeofOperation(IOperation o)
+        static bool IsValidTypeofOperation(IOperation o)
             => o is ITypeOfOperation typeOfOperation
-                && !typeOfOperation.TypeOperand.IsStatic;
+                && !IsInvalidTypeArgument(typeOfOperation.TypeOperand);
 
-        bool IsNonStaticTypeofArgument(ImmutableArray<IArgumentOperation> a)
-            => i < a.Length && IsNonStaticTypeofOperation(a[i].Value);
+        bool IsValidTypeofArgument(ImmutableArray<IArgumentOperation> a)
+            => i < a.Length && IsValidTypeofOperation(a[i].Value);
 
-        return invocations.All(o => IsNonStaticTypeofArgument(o.Arguments));
+        return invocations.All(o => IsValidTypeofArgument(o.Arguments));
     }
 
     private static void AnalyzeGlobal(

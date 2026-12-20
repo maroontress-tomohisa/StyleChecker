@@ -27,6 +27,14 @@ public sealed class AnalyzerTest : CodeFixVerifier
         => VerifyDiagnostic(ReadText("Okay"), Atmosphere.Default);
 
     [TestMethod]
+    public void UnsafeOkay()
+    {
+        var atmosphere = Atmosphere.Default
+            .WithAllowUnsafe(true);
+        VerifyDiagnostic(ReadText("UnsafeOkay"), atmosphere);
+    }
+
+    [TestMethod]
     public void LocalFunctionOkay()
         => VerifyDiagnostic(ReadText("LocalFunctionOkay"), Atmosphere.Default);
 

@@ -87,4 +87,59 @@ public sealed class Okay
     private Func<Type, string> staticAction = StaticMethodReference.ToName;
 
     public static class StaticClass;
+
+    public class IncludesVoid
+    {
+        public void Print(Type t)
+        {
+            Console.WriteLine(t.FullName);
+        }
+
+        public void Invoke()
+        {
+            Print(typeof(string));
+            Print(typeof(void));
+        }
+    }
+
+    public class IncludesRefStruct
+    {
+        public void Print(Type t)
+        {
+            Console.WriteLine(t.FullName);
+        }
+
+        public void Invoke()
+        {
+            Print(typeof(string));
+            Print(typeof(Span<int>));
+        }
+    }
+
+    public class IncludesUnboundGeneric
+    {
+        public void Print(Type t)
+        {
+            Console.WriteLine(t.FullName);
+        }
+
+        public void Invoke()
+        {
+            Print(typeof(string));
+            Print(typeof(System.Collections.Generic.List<>));
+        }
+    }
+
+    public class BothParametersAreExcluded
+    {
+        public void Print(Type first, Type second)
+        {
+            Console.WriteLine(first.FullName + second.FullName);
+        }
+
+        public void Invoke()
+        {
+            Print(typeof(StaticClass), typeof(void));
+        }
+    }
 }

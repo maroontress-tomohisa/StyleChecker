@@ -115,6 +115,7 @@
     <Compile Remove="Refactoring\TypeClassParameter\ReferencingOkay.cs" />
     <Compile Remove="Refactoring\TypeClassParameter\RenameCode.cs" />
     <Compile Remove="Refactoring\TypeClassParameter\RenameCode_Fixed.cs" />
+    <Compile Remove="Refactoring\TypeClassParameter\UnsafeOkay.cs" />
     <Compile Remove="Refactoring\UninitializedLocalVariable\Code.cs" />
     <Compile Remove="Refactoring\UninitializedLocalVariable\Okay.cs" />
     <Compile Remove="Refactoring\UnnecessaryUsing\Code.cs" />
@@ -455,6 +456,9 @@
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </Content>
     <Content Include="Refactoring\TypeClassParameter\LocalFunctionOkay.cs">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </Content>
+    <Content Include="Refactoring\TypeClassParameter\UnsafeOkay.cs">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </Content>
     <Content Include="Refactoring\TypeClassParameter\ReferencingOkay.cs">
