@@ -84,13 +84,12 @@ public sealed class Analyzer : AbstractAnalyzer
 
     private void AnalyzeModel(SemanticModelAnalysisContext context)
     {
-        var cancellationToken = context.CancellationToken;
+        var symbolizer = context.GetSymbolizer();
         var model = context.SemanticModel;
-        var root = model.SyntaxTree
-            .GetCompilationUnitRoot(cancellationToken);
+        var root = context.GetCompilationUnitRoot();
         var allMembers = root.DescendantNodes()
             .OfType<ClassDeclarationSyntax>()
-            .Select(n => model.GetDeclaredSymbol(n, cancellationToken))
+            .Select(symbolizer.ToSymbol)
             .FilterNonNullReference()
             .Where(s => !s.IsSealed && !s.IsStatic)
             .SelectMany(s => s.GetMembers());
