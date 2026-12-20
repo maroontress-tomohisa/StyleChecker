@@ -62,17 +62,32 @@ public sealed class Analyzer : AbstractAnalyzer
             && p.RefKind == RefKind.None
             && !p.IsOptional);
 
+    private static bool IsInvalidTypeArgument(ITypeSymbol type)
+    {
+        return type.IsStatic
+            || type.IsRefLikeType
+            || type.SpecialType is SpecialType.System_Void
+            || type is IPointerTypeSymbol
+            || type is IFunctionPointerTypeSymbol
+            || type is INamedTypeSymbol { IsUnboundGenericType: true };
+    }
+
     private static bool IsEveryArgumentTypeofOperator(
          IEnumerable<IInvocationOperation> invocations, int i)
     {
-        static bool IsNonStaticTypeofOperation(IOperation o)
+        static bool IsValidTypeofOperation(IOperation o)
             => o is ITypeOfOperation typeOfOperation
-                && !typeOfOperation.TypeOperand.IsStatic;
+                && !IsInvalidTypeArgument(typeOfOperation.TypeOperand);
 
-        bool IsNonStaticTypeofArgument(ImmutableArray<IArgumentOperation> a)
-            => i < a.Length && IsNonStaticTypeofOperation(a[i].Value);
+        bool MatchesParameter(IArgumentOperation o)
+            => o.Parameter is {} parameter
+                && parameter.Ordinal == i;
 
-        return invocations.All(o => IsNonStaticTypeofArgument(o.Arguments));
+        bool IsValidTypeofArgument(ImmutableArray<IArgumentOperation> a)
+            => a.FirstOrDefault(MatchesParameter) is {} argument
+                && IsValidTypeofOperation(argument.Value);
+
+        return invocations.All(o => IsValidTypeofArgument(o.Arguments));
     }
 
     private static void AnalyzeGlobal(
@@ -83,8 +98,10 @@ public sealed class Analyzer : AbstractAnalyzer
         {
             return m =>
             {
-                var invocations = all.Where(o => IsTargetMethod(o, m));
-                return !invocations.Any()
+                var isTargetInvocation = NewTargetInvocationPredicate(m);
+                var invocations = all.Where(isTargetInvocation)
+                    .ToList();
+                return invocations.Count is 0
                     ? []
                     : [new Call(m, invocations, R.Method)];
             };
@@ -131,6 +148,11 @@ public sealed class Analyzer : AbstractAnalyzer
         static bool IsTargetMethodPrivate(IInvocationOperation o)
             => IsPrivate(o.TargetMethod);
 
+        static SyntaxNode? ToSyntaxNode(ISymbol s)
+            => s.DeclaringSyntaxReferences
+                .FirstOrDefault()
+                ?.GetSyntax();
+
         static Func<IMethodSymbol, IEnumerable<Call>> NewCallsSupplier<T>(
                 string resource, Func<SyntaxNode, IOperation?> toOperation)
             where T : ISymbol
@@ -138,43 +160,75 @@ public sealed class Analyzer : AbstractAnalyzer
             return m =>
             {
                 if (m.ContainingSymbol is not T s
-                    || s.DeclaringSyntaxReferences
-                        .FirstOrDefault() is not {} node)
+                    || ToSyntaxNode(s) is not {} node)
                 {
                     return [];
                 }
-                var list = node.GetSyntax()
-                    .DescendantNodes()
+                var isTargetInvocation = NewTargetInvocationPredicate(m);
+                var list = node.DescendantNodes()
                     .OfType<InvocationExpressionSyntax>()
                     .Select(toOperation)
                     .OfType<IInvocationOperation>()
-                    .Where(o => IsTargetMethod(o, m))
+                    .Where(isTargetInvocation)
                     .ToList();
-                return !list.Any()
+                return list.Count is 0
                     ? []
                     : [new Call(m, list, resource)];
             };
         }
+
+        static bool IsEnumerable(INamedTypeSymbol s)
+            => s.SpecialType is SpecialType.System_Collections_IEnumerable;
+
+        static bool ImplementsEnumerable(IMethodSymbol s)
+            => s.ContainingType.AllInterfaces.Any(IsEnumerable);
+
+        static bool IsImplicitlyCalled(IMethodSymbol m)
+            => m.MethodKind is MethodKind.Ordinary
+                && m.Name is "Add"
+                && (m.IsExtensionMethod || ImplementsEnumerable(m));
+
+        static bool ImplementsImplicitInterfaceMember(IMethodSymbol m)
+        {
+            var containingType = m.ContainingType;
+            return containingType.AllInterfaces
+                .SelectMany(i => i.GetMembers(m.Name))
+                .Select(containingType.FindImplementationForInterfaceMember)
+                .OfType<ISymbol>()
+                .Any(i => Symbols.AreEqual(i.OriginalDefinition, m));
+        }
+
+        static bool MustKeepSignature(IMethodSymbol m)
+            => m.IsVirtual
+                || m.IsOverride
+                || m.ExplicitInterfaceImplementations.Length > 0
+                || ImplementsImplicitInterfaceMember(m);
 
         var toOperation = context.GetOperationSupplier();
         var symbolizer = context.GetSymbolizer();
 
         var root = context.GetCompilationUnitRoot();
         var allNodes = root.DescendantNodes();
-        var methodReferenceSet = Enumerable.Empty<SyntaxNode>()
+        var methodReferences = Enumerable.Empty<SyntaxNode>()
             .Concat(allNodes.OfType<IdentifierNameSyntax>())
             .Concat(allNodes.OfType<MemberAccessExpressionSyntax>())
             .Select(toOperation)
             .OfType<IMethodReferenceOperation>()
-            .Select(o => o.Method)
+            .Select(o => o.Method);
+        var unsupportedCalls = allNodes.OfType<InvocationExpressionSyntax>()
+            .Where(n => ReferenceForms.GetMethodName(n) is null)
+            .Select(toOperation)
+            .OfType<IInvocationOperation>()
+            .Select(o => o.TargetMethod.OriginalDefinition);
+        var excludedMethodSet = methodReferences.Concat(unsupportedCalls)
             .ToFrozenSet();
-        global.AddReferenceSymbols(methodReferenceSet);
+        global.AddReferenceSymbols(excludedMethodSet);
 
         var localFunctions = allNodes.OfType<LocalFunctionStatementSyntax>()
             .Select(toOperation)
             .OfType<ILocalFunctionOperation>()
             .Select(o => o.Symbol)
-            .Where(m => !methodReferenceSet.Contains(m))
+            .Where(m => !excludedMethodSet.Contains(m))
             .Where(HasTypeClassParameter);
 
         var methodGroups = allNodes.OfType<MethodDeclarationSyntax>()
@@ -185,7 +239,9 @@ public sealed class Analyzer : AbstractAnalyzer
                 && m.PartialDefinitionPart is null
                 && m.PartialImplementationPart is null
                 && m.ContainingType.TypeKind is not TypeKind.Interface
-                && !methodReferenceSet.Contains(m))
+                && !excludedMethodSet.Contains(m)
+                && !IsImplicitlyCalled(m)
+                && !MustKeepSignature(m))
             .Where(HasTypeClassParameter)
             .GroupBy(IsPrivate);
         var (privateMethods, unitMethods) = Split(methodGroups);
@@ -211,6 +267,12 @@ public sealed class Analyzer : AbstractAnalyzer
         {
             context.ReportDiagnostic(d);
         }
+    }
+
+    private static Func<IInvocationOperation, bool>
+        NewTargetInvocationPredicate(IMethodSymbol m)
+    {
+        return o => IsTargetMethod(o, m);
     }
 
     private static bool IsTargetMethod(IInvocationOperation o, IMethodSymbol m)

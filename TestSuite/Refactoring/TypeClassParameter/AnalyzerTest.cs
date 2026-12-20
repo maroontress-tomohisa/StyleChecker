@@ -24,24 +24,58 @@ public sealed class AnalyzerTest : CodeFixVerifier
 
     [TestMethod]
     public void Okay()
-        => VerifyDiagnostic(ReadText("Okay"), Atmosphere.Default);
+        => Verify("Okay");
+
+    [TestMethod]
+    public void RecursiveOkay()
+        => Verify("RecursiveOkay");
+
+    [TestMethod]
+    public void UnsafeOkay()
+    {
+        var atmosphere = Atmosphere.Default
+            .WithAllowUnsafe(true);
+        Verify("UnsafeOkay", atmosphere);
+    }
+
+    [TestMethod]
+    public void CollectionInitializerOkay()
+        => Verify("CollectionInitializerOkay");
+
+    [TestMethod]
+    public void CollectionExpressionOkay()
+        => Verify("CollectionExpressionOkay");
+
+    [TestMethod]
+    public void InterfaceOkay()
+        => Verify("InterfaceOkay");
 
     [TestMethod]
     public void LocalFunctionOkay()
-        => VerifyDiagnostic(ReadText("LocalFunctionOkay"), Atmosphere.Default);
+        => Verify("LocalFunctionOkay");
 
     [TestMethod]
     public void GlobalOkay()
-        => VerifyDiagnostic(
-            [
-                ReadText("ReferencedOkay"),
-                ReadText("ReferencingOkay"),
-            ],
-            Atmosphere.Default);
+        => Verify([
+            "ReferencedOkay",
+            "ReferencingOkay",
+            ]);
 
     [TestMethod]
     public void Code()
         => Check("Code");
+
+    [TestMethod]
+    public void QualifiedCode()
+        => Check("QualifiedCode");
+
+    [TestMethod]
+    public void ExtensionCode()
+        => Check("ExtensionCode");
+
+    [TestMethod]
+    public void RecursiveCode()
+        => Check("RecursiveCode");
 
     [TestMethod]
     public void RenameCode()
@@ -77,4 +111,15 @@ public sealed class AnalyzerTest : CodeFixVerifier
 
     private void VerifyFix(IEnumerable<string> prefixes)
         => VerifyFix(prefixes.Select(NewCodeChange));
+
+    private void Verify(string codeFile, Atmosphere atmosphere)
+        => VerifyDiagnostic(ReadText(codeFile), atmosphere);
+
+    private void Verify(string codeFile)
+        => VerifyDiagnostic(ReadText(codeFile), Atmosphere.Default);
+
+    private void Verify(IEnumerable<string> codeFiles)
+        => VerifyDiagnostic(
+            codeFiles.Select(i => ReadText(i)),
+            Atmosphere.Default);
 }

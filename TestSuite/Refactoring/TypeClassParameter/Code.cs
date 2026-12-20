@@ -79,4 +79,65 @@ public sealed class Code
         PrintGenericsMethod<object>(typeof(T));
         PrintGenericsMethod<T>(typeof(T));
     }
+
+    public class ValidTypeArguments
+    {
+        private void Print(Type type)
+        //@                     ^type,M,Print
+        {
+            Console.WriteLine(type.FullName);
+        }
+
+        public void Invoke()
+        {
+            Print(typeof(int?));
+            Print(typeof(int[]));
+            Print(typeof(System.Collections.Generic.List<int>));
+            Print(typeof(Action<string>));
+        }
+    }
+
+    public static class StaticClass;
+
+    public class OneOfTwoParametersIsExcluded
+    {
+        private void Print(Type first, Type second)
+        //@                                 ^second,M,Print
+        {
+            Console.WriteLine(first.FullName + second.FullName);
+        }
+
+        public void Invoke()
+        {
+            Print(typeof(StaticClass), typeof(string));
+        }
+    }
+
+    public class NamedArgumentsOutOfOrder
+    {
+        private void M(Type type, Type other)
+        //@                            ^other,M,M
+        {
+            Console.WriteLine(type.FullName + other.FullName);
+        }
+
+        public void Invoke()
+        {
+            M(other: typeof(string), type: GetType());
+        }
+    }
+
+    public class NotACollection
+    {
+        private void Add(Type type)
+        //@                   ^type,M,Add
+        {
+            Console.WriteLine(type.FullName);
+        }
+
+        public void Invoke()
+        {
+            Add(typeof(string));
+        }
+    }
 }

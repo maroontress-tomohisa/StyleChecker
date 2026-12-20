@@ -24,18 +24,6 @@ using R = Resources;
 [Shared]
 public sealed class CodeFixer : AbstractCodeFixProvider
 {
-    private const string ParamName = "param";
-    private const string TypeparamName = "typeparam";
-
-    private const SyntaxKind MldcTriviaKind
-        = SyntaxKind.MultiLineDocumentationCommentTrivia;
-
-    private const SyntaxKind SldcTriviaKind
-        = SyntaxKind.SingleLineDocumentationCommentTrivia;
-
-    private static readonly Func<SimpleNameSyntax, ExpressionSyntax>
-        Identity = s => s;
-
     /// <inheritdoc/>
     public override ImmutableArray<string> FixableDiagnosticIds
         => [Analyzer.DiagnosticId];
@@ -52,9 +40,8 @@ public sealed class CodeFixer : AbstractCodeFixProvider
             .ToString(CompilerCulture);
 
         var document = context.Document;
-        var cancellationToken = context.CancellationToken;
-        if (await document.GetSyntaxRootAsync(cancellationToken)
-            .ConfigureAwait(false) is not {} root)
+        var chore = new Chore(context.CancellationToken);
+        if (await chore.GetSyntaxRootAsync(document) is not {} root)
         {
             return;
         }
@@ -79,27 +66,21 @@ public sealed class CodeFixer : AbstractCodeFixProvider
         ParameterSyntax node,
         CancellationToken cancellationToken)
     {
-        var solution = await Replace2(document, node, cancellationToken)
+        var chore = new Chore(cancellationToken);
+        var solution = await Replace(document, node, chore)
             .ConfigureAwait(false);
         return solution ?? document.Project.Solution;
     }
 
-    private static async Task<Solution?> Replace2(
-        Document document,
-        ParameterSyntax node,
-        CancellationToken cancellationToken)
+    private static async Task<Solution?> Replace(
+        Document document, ParameterSyntax node, Chore chore)
     {
-        var documentId = document.Id;
-        var root = node.SyntaxTree
-            .GetRoot(cancellationToken);
-        var solution = document.Project
-            .Solution;
-        if (await document.GetSemanticModelAsync(cancellationToken)
-                .ConfigureAwait(false) is not {} model)
+        var root = chore.GetRoot(node.SyntaxTree);
+        if (await chore.GetSemanticModelAsync(document) is not {} model)
         {
             return null;
         }
-        var symbolizer = new Symbolizer(model, cancellationToken);
+        var symbolizer = chore.ToSymbolizer(model);
         if (symbolizer.ToSymbol(node) is not {} parameterSymbol
             || parameterSymbol.ContainingSymbol
                 is not IMethodSymbol methodSymbol
@@ -111,22 +92,20 @@ public sealed class CodeFixer : AbstractCodeFixProvider
             The kind of symbols to look up could be restricted to several
             types, but for safety, it is not restricted.
         */
-        var allSymbolNameSet = new HashSet<string>(
-            model.LookupSymbols(parent.SpanStart)
-                .Select(s => s.Name));
-        if (GetTypeName(allSymbolNameSet) is not {} typeName)
+        var allSymbols = model.LookupSymbols(parent.SpanStart)
+            .Select(s => s.Name);
+        var symbolNameSet = new HashSet<string>(allSymbols);
+        if (GetTypeName(symbolNameSet) is not {} typeName)
         {
             return null;
         }
-        var kit = new SolutionKit(
-            solution, document, typeName, cancellationToken);
+        var kit = new SolutionKit(document, typeName, chore);
         var name = methodSymbol.Name;
-        var namesakes = GetNamesakes(name, methodSymbol, parameterSymbol)
-            .ToList();
-        return namesakes.Any()
-            ? await kit.GetRenamedSolution(
-                namesakes[0], name, allSymbolNameSet, documentId, node)
-            : await kit.GetNewSolution(parameterSymbol, methodSymbol, root);
+        var maybeNamesake = GetNamesakes(name, methodSymbol, parameterSymbol)
+            .FirstOrDefault();
+        return maybeNamesake is {} namesake
+            ? await kit.GetRenamedSolution(namesake, name, symbolNameSet, node)
+            : await kit.GetNewSolution(parameterSymbol, methodSymbol);
     }
 
     private static IEnumerable<IMethodSymbol> GetNamesakes(
@@ -153,8 +132,7 @@ public sealed class CodeFixer : AbstractCodeFixProvider
             .Prepend(0)
             .Select(i => $"{name}{i}")
             .Prepend(name)
-            .Where(n => !set.Contains(n))
-            .FirstOrDefault();
+            .FirstOrDefault(n => !set.Contains(n));
         if (all is not {} found)
         {
             return null;

@@ -3,7 +3,6 @@ namespace StyleChecker.CodeFixes.Refactoring.TypeClassParameter;
 using System;
 using System.Collections.Generic;
 using System.Linq;
-using System.Threading;
 using System.Threading.Tasks;
 using Maroontress.Roastery;
 using Microsoft.CodeAnalysis;
@@ -11,8 +10,10 @@ using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.CodeAnalysis.FindSymbols;
 using Microsoft.CodeAnalysis.Formatting;
+using Microsoft.CodeAnalysis.Operations;
 using StyleChecker.Analyzers;
 using StyleChecker.Analyzers.Invocables;
+using StyleChecker.Analyzers.Refactoring.TypeClassParameter;
 
 /// <summary>
 /// Provides methods to update the main document and referencing documents.
@@ -34,6 +35,9 @@ public static class DocumentUpdater
     /// <summary>
     /// Updates the main document by modifying the invocable node.
     /// </summary>
+    /// <param name="model">
+    /// The semantic model.
+    /// </param>
     /// <param name="typeName">
     /// The name of the type parameter.
     /// </param>
@@ -56,6 +60,7 @@ public static class DocumentUpdater
     /// The updated syntax node of the main document.
     /// </returns>
     public static SyntaxNode? UpdateMainDocument(
+        SemanticModel model,
         string typeName,
         Document mainDocument,
         SyntaxNode root,
@@ -66,16 +71,9 @@ public static class DocumentUpdater
         static InvocableNodePod? ToPod(IMethodSymbol m)
         {
             return (m.DeclaringSyntaxReferences
-                     .FirstOrDefault() is not {} reference)
-                 ? null
-                 : InvocableNodePod.Of(reference.GetSyntax());
-        }
-
-        static Func<ReferenceLocation, SyntaxNode?> NewSyntaxNodeSupplier(
-            SyntaxNode root)
-        {
-            return w => root.FindNode(w.Location.SourceSpan)
-                .Parent;
+                    .FirstOrDefault() is not {} reference)
+                ? null
+                : InvocableNodePod.Of(reference.GetSyntax());
         }
 
         if (ToPod(targetMethod) is not {} pod)
@@ -87,14 +85,27 @@ public static class DocumentUpdater
         {
             return null;
         }
-        var toSyntaxNode = NewSyntaxNodeSupplier(root);
+        var toInvocation = NewToInvocationFunction(root);
         var invocations = documentGroups.Where(g => g.Key.Equals(mainDocument))
             .Take(1)
-            .SelectMany(g => g.Select(toSyntaxNode))
+            .SelectMany(g => g.Select(toInvocation))
             .OfType<InvocationExpressionSyntax>();
-        UpdateReferencingInvocators(index, invocations, changeMap);
-        return root.ReplaceNodes(
-            changeMap.Keys, (original, ignored) => changeMap[original]);
+        UpdateReferencingInvocators(model, index, invocations, changeMap);
+
+        SyntaxNode ReplaceNode(SyntaxNode original, SyntaxNode rewritten)
+        {
+            if (original != pod.Node)
+            {
+                return changeMap[original];
+            }
+            var temporary = new Dictionary<SyntaxNode, SyntaxNode>();
+            return InvocableNodePod.Of(rewritten) is {} p
+                    && UpdateInvocableNode(typeName, temporary, p, index)
+                ? temporary[p.Node]
+                : changeMap[original];
+        }
+
+        return root.ReplaceNodes(changeMap.Keys, ReplaceNode);
     }
 
     /// <summary>
@@ -109,11 +120,14 @@ public static class DocumentUpdater
     /// <param name="documentGroups">
     /// The groups of documents and reference locations.
     /// </param>
+    /// <param name="originalSolution">
+    /// The original solution before any modifications.
+    /// </param>
     /// <param name="solution">
     /// The solution containing the documents.
     /// </param>
-    /// <param name="cancellationToken">
-    /// The cancellation token.
+    /// <param name="chore">
+    /// The chore.
     /// </param>
     /// <returns>
     /// The updated solution.
@@ -122,54 +136,48 @@ public static class DocumentUpdater
         Document document,
         int index,
         IEnumerable<IGrouping<Document, ReferenceLocation>> documentGroups,
+        Solution originalSolution,
         Solution solution,
-        CancellationToken cancellationToken)
+        Chore chore)
     {
-        static Func<ReferenceLocation, SyntaxNode?> NewSyntaxNodeSupplier(
-            SyntaxNode root)
+        static Solution ToSolution(
+            Solution newSolution, (DocumentId Id, SyntaxNode Root) idRoot)
         {
-            return w => root.FindNode(w.Location.SourceSpan)
-                .Parent?.Parent;
+            var (id, root) = idRoot;
+            return newSolution.WithDocumentSyntaxRoot(id, root);
         }
 
         async Task<IEnumerable<(DocumentId Id, SyntaxNode Root)>>
             ToNewDocument(IGrouping<Document, ReferenceLocation> g)
         {
             var id = g.Key.Id;
-            if (solution.GetDocument(id) is not {} d
-                || await d.GetSyntaxRootAsync(cancellationToken)
-                    .ConfigureAwait(false) is not {} root)
+            if (originalSolution.GetDocument(id) is not {} d
+                || await chore.GetSyntaxRootAsync(d) is not {} root
+                || await chore.GetSemanticModelAsync(d) is not {} model)
             {
                 return [];
             }
-            var toSyntaxNode = NewSyntaxNodeSupplier(root);
-            var invocations = g.Select(toSyntaxNode)
+            var toInvocation = NewToInvocationFunction(root);
+            var invocations = g.Select(toInvocation)
                 .OfType<InvocationExpressionSyntax>();
             var changeMap = new Dictionary<SyntaxNode, SyntaxNode>();
-            UpdateReferencingInvocators(index, invocations, changeMap);
+            UpdateReferencingInvocators(model, index, invocations, changeMap);
             var newRoot = root.ReplaceNodes(
-                changeMap.Keys, (original, ignored) => changeMap[original]);
+                changeMap.Keys, (o, ignored) => changeMap[o]);
             return [(id, newRoot)];
         }
 
-        var allTasks = documentGroups
-            .Where(g => !g.Key.Equals(document))
+        var allTasks = documentGroups.Where(g => !g.Key.Equals(document))
             .Select(ToNewDocument);
-        var all = (await Task.WhenAll(allTasks))
-            .SelectMany(t => t)
-            .ToList();
-        var newSolution = solution;
-        foreach (var (id, root) in all)
-        {
-            newSolution = newSolution.WithDocumentSyntaxRoot(id, root);
-        }
-        return newSolution;
+        return (await Task.WhenAll(allTasks)).SelectMany(t => t)
+            .Aggregate(solution, ToSolution);
     }
 
     private static XmlNameAttributeSyntax? GetNameAttribute(
         SyntaxNode node, string parameterId)
     {
-        static bool Equals(SyntaxToken t, string s) => t.ValueText == s;
+        static string ToText(XmlNameAttributeSyntax s)
+            => s.Identifier.Identifier.ValueText;
 
         static string GetTagName(XmlElementSyntax n)
             => n.StartTag.Name.LocalName.ValueText;
@@ -178,23 +186,23 @@ public static class DocumentUpdater
             => n.Name.LocalName.ValueText;
 
         static T GetAttribute<T>(XmlElementSyntax n, string name)
-            where T : XmlAttributeSyntax
+                where T : XmlAttributeSyntax
             => n.StartTag.Attributes
                 .Where(a => GetAttributeName(a) == name)
                 .OfType<T>()
                 .FirstOrDefault();
 
         static XmlNameAttributeSyntax? GetAttributeOf(
-            XmlElementSyntax n, string name, string value)
-        {
-            var v = GetAttribute<XmlNameAttributeSyntax>(n, name);
-            return (v is not null && Equals(v.Identifier.Identifier, value))
-                ? v : null;
-        }
+                XmlElementSyntax n, string name, string value)
+            => (GetAttribute<XmlNameAttributeSyntax>(n, name) is not {} v
+                    || ToText(v) != value)
+                ? null
+                : v;
 
         XmlNameAttributeSyntax? ToAttribute(XmlElementSyntax n)
             => GetTagName(n) is not ParamName
-                ? null : GetAttributeOf(n, "name", parameterId);
+                ? null
+                : GetAttributeOf(n, "name", parameterId);
 
         return node.GetFirstToken()
             .LeadingTrivia
@@ -205,7 +213,8 @@ public static class DocumentUpdater
             .Where(n => n.IsKind(SyntaxKind.XmlElement))
             .OfType<XmlElementSyntax>()
             .Select(ToAttribute)
-            .FirstOrDefault(a => a is not null);
+            .OfType<XmlNameAttributeSyntax>()
+            .FirstOrDefault();
     }
 
     private static SyntaxNode ReplaceDocumentComment(
@@ -289,23 +298,34 @@ public static class DocumentUpdater
         return true;
     }
 
+    private static ArgumentSyntax? FindArgument(
+            SemanticModel model, InvocationExpressionSyntax invocation, int index)
+        => model.GetOperation(invocation) is IInvocationOperation operation
+            && operation.Arguments
+                .FirstOrDefault(a => a.Parameter?.Ordinal == index) is {} argument
+            && argument.Value.Syntax.Parent is ArgumentSyntax syntax
+            ? syntax
+            : null;
+
     private static void UpdateReferencingInvocators(
+        SemanticModel model,
         int index,
         IEnumerable<InvocationExpressionSyntax> invocations,
         Dictionary<SyntaxNode, SyntaxNode> changeMap)
     {
         foreach (var i in invocations)
         {
-            var targetArgument = i.ArgumentList.Arguments[index];
-            if (targetArgument.Expression
-                is not TypeOfExpressionSyntax typeOfExpression)
+            if (FindArgument(model, i, index)
+                    is not {} targetArgument
+                || targetArgument.Expression
+                    is not TypeOfExpressionSyntax typeOfExpression)
             {
                 continue;
             }
             var additionalType = typeOfExpression.Type;
 
             var argumentList = i.ArgumentList;
-            var newArguments = argumentList.Arguments.RemoveAt(index);
+            var newArguments = argumentList.Arguments.Remove(targetArgument);
             var newArgumentList
                 = argumentList.WithArguments(newArguments);
 
@@ -335,6 +355,8 @@ public static class DocumentUpdater
             {
                 MemberAccessExpressionSyntax access
                     => (access.Name, access.WithName),
+                MemberBindingExpressionSyntax binding
+                    => (binding.Name, binding.WithName),
                 _ => (expressionPart, Identity),
             };
 
@@ -349,5 +371,47 @@ public static class DocumentUpdater
                 continue;
             }
         }
+    }
+
+    private static Func<ReferenceLocation, InvocationExpressionSyntax?>
+        NewToInvocationFunction(SyntaxNode root)
+    {
+        return w => ToInvocation(root, w);
+    }
+
+    private static InvocationExpressionSyntax? ToInvocation(
+        SyntaxNode root, ReferenceLocation location)
+    {
+        var node = root.FindNode(location.Location.SourceSpan);
+        return ToInvocation(node);
+    }
+
+    /// <summary>
+    /// Gets the supported invocation whose method name is the specified
+    /// node.
+    /// </summary>
+    /// <param name="name">
+    /// The node of the method name, such as the one that a reference
+    /// location indicates.
+    /// </param>
+    /// <returns>
+    /// The invocation expression, or <c>null</c> if the node is not the
+    /// method name of a supported invocation.
+    /// </returns>
+    private static InvocationExpressionSyntax? ToInvocation(SyntaxNode name)
+    {
+        var expression = name.Parent switch
+        {
+            MemberAccessExpressionSyntax access
+                when access.Name == name => access,
+            MemberBindingExpressionSyntax binding
+                when binding.Name == name => binding,
+            _ => name,
+        };
+        return expression.Parent is InvocationExpressionSyntax invocation
+                && invocation.Expression == expression
+                && ReferenceForms.GetMethodName(invocation) == name
+            ? invocation
+            : null;
     }
 }
