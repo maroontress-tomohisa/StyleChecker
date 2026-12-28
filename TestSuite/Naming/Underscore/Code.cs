@@ -17,6 +17,10 @@ public sealed class Code
         //@ ^foo_bar
         int _foo_bar_baz_ = 3;
         //@ ^_foo_bar_baz_
+        int MAX_RETRY_COUNT = 100;
+        //@ ^MAX_RETRY_COUNT
+        int Local_variable = -1;
+        //@ ^Local_variable
     }
 
     public void Param(string[] _args)

@@ -13,6 +13,8 @@ public sealed class Code
         var alpha = 1;
         int fooBar = 2;
         int fooBarBaz = 3;
+        int MaxRetryCount = 100;
+        int LocalVariable = -1;
     }
 
     public void Param(string[] args)

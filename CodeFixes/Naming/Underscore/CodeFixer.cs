@@ -1,6 +1,7 @@
 namespace StyleChecker.CodeFixes.Naming.Underscore;
 
 using System;
+using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.Composition;
 using System.Linq;
@@ -79,25 +80,57 @@ public sealed class CodeFixer : AbstractCodeFixProvider
             return solution;
         }
 
-        static string NewName(string[] array, int capacity)
+        static string NewName(ImmutableArray<string> words, int capacity)
         {
-            if (array.Length is 0)
+            if (words.Length is 0)
             {
                 return "";
             }
             var b = new StringBuilder(capacity);
-            b.Append(array[0]);
-            foreach (var component in array.Skip(1))
+            var firstWord = words[0];
+            b.Append(firstWord[0]);
+            b.Append(firstWord.Substring(1).ToLowerInvariant());
+            foreach (var w in words.Skip(1))
             {
-                b.Append(char.ToUpper(component[0]))
-                    .Append(component.Substring(1));
+                b.Append(char.ToUpperInvariant(w[0]));
+                var n = w.Length;
+                for (var k = 1; k < n; ++k)
+                {
+                    b.Append(char.ToLowerInvariant(w[k]));
+                }
             }
             return b.ToString();
         }
 
+        static IEnumerable<string> SplitWords(string s)
+        {
+            var n = s.Length;
+            var start = 0;
+            var isLastLower = char.IsLower(s[0]);
+            for (var k = 1; k < n; ++k)
+            {
+                var c = s[k];
+                var isLower = char.IsLower(c);
+                if (!isLower && isLastLower)
+                {
+                    yield return s.Substring(start, k - start);
+                    start = k;
+                    isLastLower = false;
+                    continue;
+                }
+                isLastLower = isLower;
+            }
+            if (start < n)
+            {
+                yield return s.Substring(start, n - start);
+            }
+        }
+
         var s = token.ToString();
-        var array = s.Split(['_'], StringSplitOptions.RemoveEmptyEntries);
-        var newName = NewName(array, s.Length)
+        var words = s.Split(['_'], StringSplitOptions.RemoveEmptyEntries)
+            .SelectMany(s => SplitWords(s))
+            .ToImmutableArray();
+        var newName = NewName(words, s.Length)
             .OrElseIfEmpty("underscore");
 
         var options = default(SymbolRenameOptions);
