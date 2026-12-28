@@ -24,15 +24,13 @@ public sealed class AnalyzerTest : CodeFixVerifier
     [TestMethod]
     public void Code()
     {
-        var code = ReadText("Code");
-        var fix = ReadText("CodeFix");
-
         static Result Expected(Belief b) => b.ToResult(
             Analyzer.DiagnosticId,
             m => m is "_"
                 ? $"The name '_' is just an underscore, not a discard."
                 : $"The name '{m}' includes an underscore.");
 
-        VerifyDiagnosticAndFix(code, Atmosphere.Default, Expected, fix);
+        var change = NewCodeChange("Code");
+        VerifyDiagnosticAndFix(change, Atmosphere.Default, Expected);
     }
 }

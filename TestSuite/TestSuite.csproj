@@ -40,7 +40,7 @@
     <Compile Remove="Naming\ThoughtlessName\Disallow.cs" />
     <Compile Remove="Naming\ThoughtlessName\Okay.cs" />
     <Compile Remove="Naming\Underscore\Code.cs" />
-    <Compile Remove="Naming\Underscore\CodeFix.cs" />
+    <Compile Remove="Naming\Underscore\Code_Fixed.cs" />
     <Compile Remove="Naming\Underscore\Okay.cs" />
     <Compile Remove="Ordering\PostIncrement\Code.cs" />
     <Compile Remove="Ordering\PostIncrement\CodeFix.cs" />
@@ -262,7 +262,7 @@
     <Content Include="Naming\Underscore\Okay.cs">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </Content>
-    <Content Include="Naming\Underscore\CodeFix.cs">
+    <Content Include="Naming\Underscore\Code_Fixed.cs">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </Content>
     <Content Include="Naming\Underscore\Code.cs">
